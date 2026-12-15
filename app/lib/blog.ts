@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 
 // The public blog (a separate static site) reads longform marked for it from the
 // `public_blog_posts` view and is rebuilt through a Vercel deploy hook. See MIGRATION.md §12.
-export const BLOG_URL = (process.env.NEXT_PUBLIC_BLOG_URL || 'https://www.mediamike.blog').replace(/\/+$/, '')
+export const BLOG_URL = (process.env.NEXT_PUBLIC_BLOG_URL || 'https://mediamike.blog').replace(/\/+$/, '')
 export const BLOG_HOST = BLOG_URL.replace(/^https?:\/\//, '')
 export const blogPostUrl = (slug: string) => `${BLOG_URL}/posts/${slug}/`
 
