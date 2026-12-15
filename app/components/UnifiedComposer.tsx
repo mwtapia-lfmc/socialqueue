@@ -443,10 +443,25 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
       alert(/blog_slug/.test(data.error || '') && !/address/.test(data.error || '') ? 'The database is missing the blog column. Run block 12 in MIGRATION.md first.' : data.error || 'That did not work')
       return
     }
+    if (action === 'publish') {
+      // Stay on the article and show its link, ready to copy and share
+      const live = { ...saved, status: 'published' as const, blog_slug: liveSlug, publish_log: data.log, published_at: saved.published_at ?? new Date().toISOString() }
+      skipNextSave.current = true
+      setDraft((d) => ({ ...d, status: live.status, blog_slug: live.blog_slug, publish_log: live.publish_log, published_at: live.published_at }))
+      setSaveState('saved')
+      onSaved(live as Item)
+      setShared({ url: data.url, updated: onBlog, warning: data.warning || null })
+      return
+    }
     if (data.warning) alert(data.warning)
-    else if (action === 'publish') alert(`${onBlog ? 'Updated' : 'Published'}. The blog takes about a minute to rebuild.\n\n${data.url}`)
     reset()
     onScheduled()
+  }
+  const [shared, setShared] = useState<{ url: string; updated: boolean; warning: string | null } | null>(null)
+  const [copiedLink, setCopiedLink] = useState(false)
+  const copyLink = async (url: string) => {
+    try { await navigator.clipboard.writeText(url) } catch { window.prompt('Copy this link', url); return }
+    setCopiedLink(true); setTimeout(() => setCopiedLink(false), 1800)
   }
 
   const reset = () => {
@@ -801,7 +816,22 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                   placeholder={blogSlug(draft.title || '') || 'made-from-the-title'} title={onBlog ? 'The address is fixed while the article is live, so links to it keep working' : 'The article\'s address on the blog. Leave empty to make it from the title.'}
                   className="h-8 w-56 max-w-full px-2 text-sm bg-white border border-gray-200 rounded-lg text-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:bg-gray-50 disabled:text-gray-500" />
               </label>
+              {onBlog && <button type="button" onClick={() => copyLink(blogPostUrl(draft.blog_slug!))} className="px-2.5 py-1 rounded-full border border-gray-200 bg-white text-gray-700 hover:border-indigo-300 hover:text-indigo-700 font-medium">{copiedLink ? '✓ Copied' : '🔗 Copy link'}</button>}
               {onBlog && <a href={blogPostUrl(draft.blog_slug!)} target="_blank" rel="noopener" className="text-sky-600 hover:underline">View on the blog ↗</a>}
+            </div>
+          )}
+          {shared && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-2 sq-fade-in">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-semibold text-emerald-900">{shared.updated ? '✓ Blog updated' : '✓ Published to the blog'} <span className="font-normal text-emerald-800/80">· the page takes about a minute to appear</span></p>
+                <button type="button" onClick={() => setShared(null)} className="text-xs text-emerald-800 hover:underline shrink-0">Close</button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input readOnly value={shared.url} onFocus={(e) => e.target.select()} className="flex-1 min-w-0 h-10 px-3 text-sm bg-white border border-emerald-200 rounded-lg text-gray-800 focus:outline-none focus:ring-2 focus:ring-emerald-300" />
+                <button type="button" onClick={() => copyLink(shared.url)} className="h-10 px-4 rounded-lg text-sm font-semibold bg-emerald-600 text-white hover:bg-emerald-700">{copiedLink ? '✓ Copied' : '🔗 Copy link'}</button>
+                <a href={shared.url} target="_blank" rel="noopener" className="h-10 px-4 inline-flex items-center rounded-lg text-sm font-medium bg-white border border-emerald-200 text-emerald-800 hover:bg-emerald-100">Open ↗</a>
+              </div>
+              {shared.warning && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">⚠ {shared.warning}</p>}
             </div>
           )}
 
