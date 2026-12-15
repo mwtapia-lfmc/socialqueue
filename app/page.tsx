@@ -27,6 +27,7 @@ import Trends from './components/Trends'
 import Help from './components/Help'
 import Structure, { type StructureState, type NewCtx } from './components/Structure'
 import { logoBlob, uploadLogo } from './lib/images'
+import { type Collection } from './lib/collections'
 import { isPlaceholder, tagRegistry, slugTag, type Series, SEED_BUCKETS, SEED_IDEAS, SEED_SERIES, ymd, type Format, type StructureData } from './lib/structure'
 
 type View = 'home' | 'compose' | 'batch' | 'structure' | 'brainstorm' | 'notes' | 'drafts' | 'calendar' | 'queue' | 'profiles' | 'trends' | 'accounts' | 'help'
@@ -78,6 +79,8 @@ export default function Home() {
   const [authError, setAuthError] = useState<string | null>(null)
   const [structure, setStructure] = useState<StructureData | null>(null)
   const [structureState, setStructureState] = useState<StructureState>('loading')
+  const [collections, setCollections] = useState<Collection[]>([])
+  const [collectionsMissing, setCollectionsMissing] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   useEffect(() => { try { setCollapsed(localStorage.getItem('sq:sidebar') === 'collapsed') } catch {} }, [])
   const toggleSidebar = () => setCollapsed((c) => { try { localStorage.setItem('sq:sidebar', c ? 'open' : 'collapsed') } catch {}; return !c })
@@ -137,6 +140,12 @@ export default function Home() {
     setStructure({ publication: pub, series: se.data || [], buckets: bu.data || [] }); setStructureState('ready')
   }, [])
 
+  const loadCollections = useCallback(async (userId: string) => {
+    const { data, error } = await supabase.from('collections').select('*').eq('user_id', userId).order('sort_order').order('created_at')
+    if (error) { setCollectionsMissing(/collections|relation|schema cache/i.test(error.message)); return }
+    setCollectionsMissing(false); setCollections((data || []) as Collection[])
+  }, [])
+
   const loadTrends = useCallback(async (userId: string) => {
     setTrendsLoading(true)
     const r = await authedFetch('/api/trends')
@@ -152,7 +161,7 @@ export default function Home() {
     if (connectErr) { setView('accounts'); setTimeout(() => alert('Could not connect: ' + decodeURIComponent(connectErr.replace(/\+/g, ' '))), 50) }
     if (params.get('connected')) setView('accounts')
     if (desc || connectErr || params.get('connected')) window.history.replaceState({}, '', window.location.pathname)
-    const boot = (u: any) => { hydrate(u.id); loadItems(u.id); loadConnections(u.id); loadProfiles(u.id); loadTrends(u.id); loadStructure(u.id); loadNotes(u.id) }
+    const boot = (u: any) => { hydrate(u.id); loadItems(u.id); loadConnections(u.id); loadProfiles(u.id); loadTrends(u.id); loadStructure(u.id); loadNotes(u.id); loadCollections(u.id) }
     supabase.auth.getSession().then(({ data: { session } }) => {
       setUser(session?.user ?? null)
       if (session?.user) boot(session.user)
@@ -166,7 +175,7 @@ export default function Home() {
       if (!session?.user) { setItems([]); setConnections([]); setProfiles(null) }
     })
     return () => sub.subscription.unsubscribe()
-  }, [hydrate, loadItems, loadConnections, loadProfiles, loadTrends, loadStructure, loadNotes])
+  }, [hydrate, loadItems, loadConnections, loadProfiles, loadTrends, loadStructure, loadNotes, loadCollections])
 
   // keep the planner/queue current: items the scheduler publishes appear without a reload
   useEffect(() => {
@@ -181,6 +190,38 @@ export default function Home() {
   const signOut = () => supabase.auth.signOut()
 
   const upsertLocal = (item: Item) => setItems((prev) => [item, ...prev.filter((i) => i.id !== item.id)])
+  // ---- Collections (groups of articles inside Drafts) ----
+  const createCollection = async (name: string, emoji?: string | null) => {
+    if (!user) return null
+    const row = { user_id: user.id, name, emoji: emoji ?? null, color: collections.length % 8, sort_order: collections.length }
+    const { data, error } = await supabase.from('collections').insert(row).select().single()
+    if (error) { alert('Could not create the collection: ' + error.message); return null }
+    setCollections((prev) => [...prev, data as Collection]); return data as Collection
+  }
+  const updateCollection = async (id: string, patch: Partial<Collection>) => {
+    const { error } = await supabase.from('collections').update(patch).eq('id', id)
+    if (error) { alert('Could not save: ' + error.message); return }
+    setCollections((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)))
+  }
+  const deleteCollection = async (id: string) => {
+    // Articles stay; they just come out of the group (the DB also nulls collection_id on delete)
+    const { error } = await supabase.from('collections').delete().eq('id', id)
+    if (error) { alert('Could not delete: ' + error.message); return }
+    setCollections((prev) => prev.filter((c) => c.id !== id))
+    setItems((prev) => prev.map((i) => (i.collection_id === id ? { ...i, collection_id: null, collection_pos: null } : i)))
+  }
+  const fileItem = async (item: Item, collectionId: string | null) => {
+    const pos = collectionId ? items.filter((i) => i.collection_id === collectionId && i.id !== item.id).length : null
+    const patch = { collection_id: collectionId, collection_pos: pos }
+    const { error } = await supabase.from('items').update(patch).eq('id', item.id)
+    if (error) { alert('Could not file the article: ' + error.message); return }
+    setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, ...patch } : i)))
+  }
+  const reorderCollection = async (collectionId: string, orderedIds: string[]) => {
+    setItems((prev) => prev.map((i) => (i.collection_id === collectionId ? { ...i, collection_pos: orderedIds.indexOf(i.id) } : i)))
+    await Promise.all(orderedIds.map((id, pos) => supabase.from('items').update({ collection_pos: pos }).eq('id', id)))
+  }
+
   const edit = (item: Item) => { setEditing(item); setView('compose') }
 
   const setStatus = async (item: Item, patch: Partial<Item>) => {
@@ -523,7 +564,7 @@ export default function Home() {
                 {view === 'home' && <Dashboard user={user} items={items} connections={connections} trends={trends?.sources.filter((x) => !x.region || regions.includes(x.region)) ?? null} onGo={(v) => go(v)} onEdit={edit} onQuickPost={quickPost} quick={quickText} onQuick={setQuickText}
                   dailyPrompt={<DailyPrompt series={todaySeries} trends={trends?.sources ?? null} onWrite={writeFromPrompt} onPlanDays={() => go('structure')} />} />}
                 {view === 'compose' && (
-                  <UnifiedComposer key={editing?.id || 'new'} userId={user.id} accounts={accounts} connections={connections} structure={structure} tagOptions={tagOptions} trends={trends?.sources ?? null} myNotes={notes} scratch={scratch} onScratch={setScratch} draftNotes={draftNotes} onDraftNote={setDraftNote} seriesRules={seriesRules} library={Array.from(new Set(items.flatMap((i) => i.image_urls || [])))} onNewSeries={createSeries} item={editing} onSaved={upsertLocal} onScheduled={() => { setEditing(null); loadItems(user.id); go('queue') }} />
+                  <UnifiedComposer key={editing?.id || 'new'} userId={user.id} accounts={accounts} connections={connections} structure={structure} tagOptions={tagOptions} trends={trends?.sources ?? null} myNotes={notes} scratch={scratch} onScratch={setScratch} draftNotes={draftNotes} onDraftNote={setDraftNote} seriesRules={seriesRules} library={Array.from(new Set(items.flatMap((i) => i.image_urls || [])))} onNewSeries={createSeries} collections={collections} onNewCollection={createCollection} item={editing} onSaved={upsertLocal} onScheduled={() => { setEditing(null); loadItems(user.id); go('queue') }} />
                 )}
                 {view === 'structure' && structure && <SeriesDaysEditor series={structure.series} days={seriesDays} onChange={saveSeriesDays} />}
                 {view === 'structure' && structure && <SeriesRulesEditor series={structure.series} rules={seriesRules} onSave={saveSeriesRule} onRename={(id, patch) => renameStructure('series', id, patch)} onEmoji={(id, em) => setEmoji('series', id, em)} onLogo={(id, f) => setLogo('series', id, f)} />}
@@ -532,7 +573,7 @@ export default function Home() {
                 {view === 'batch' && <BatchComposer userId={user.id} connections={connections} onDone={(n) => { loadItems(user.id); go(n ? 'calendar' : 'drafts') }} />}
                 {view === 'brainstorm' && <Brainstorm items={ideas} structure={structure} notes={notes} drafts={drafts} trends={trends?.sources ?? null} onAdd={addIdea} onRename={(it, title) => setStatus(it, { title })} onStart={startIdea} onDelete={remove} />}
                 {view === 'notes' && <NotesLibrary focusId={notesFocus} notes={notes} missing={notesMissing} onImport={importNotes} onDelete={deleteNote} />}
-                {view === 'drafts' && <Drafts items={drafts} onEdit={edit} onSchedule={schedule} onDelete={remove} />}
+                {view === 'drafts' && <Drafts items={drafts} onEdit={edit} onSchedule={schedule} onDelete={remove} collections={collections} collectionsMissing={collectionsMissing} onNewCollection={createCollection} onUpdateCollection={updateCollection} onDeleteCollection={deleteCollection} onFile={fileItem} onReorder={reorderCollection} />}
                 {view === 'calendar' && <Calendar items={items.filter((i) => (i.schedule_date || i.planned_for) && !isPlaceholder(i))} onSelect={edit}
                   onMove={(it, date, time) => it.schedule_date ? setStatus(it, { schedule_date: date, schedule_time: time, ...(it.status === 'failed' ? { status: 'scheduled', publish_log: null } : {}) }) : placeItem(it, date, time)}
                   onCreate={(date, time) => { setEditing({ id: '', kind: 'post', title: null, content: '', tone: 'casual', platforms: Object.fromEntries(['threads', 'twitter', 'bluesky', 'linkedin'].map((p) => [p, !!connections.find((c) => c.platform === p)])), hashtags: [], image_urls: [], analysis: null, status: 'draft', schedule_date: date, schedule_time: time, created_at: '', updated_at: '' } as unknown as Item); setView('compose') }} />}

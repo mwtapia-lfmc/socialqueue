@@ -7,6 +7,7 @@ import type { TrendSource } from '../api/trends/route'
 import { pickNotes, type Note } from '../lib/notes'
 import { titlePrefix, type SeriesRules } from '../lib/seriesRules'
 import Sticky, { STICKY_DEFAULT, type StickyState } from './Sticky'
+import { COLLECTION_EMOJIS, type Collection } from '../lib/collections'
 import { PLATFORM_LIMITS, PLATFORM_META, countChars, countWords, markdownToHtml, markdownToSocial, type Platform } from '../lib/text'
 import { RATIOS, PLATFORM_RATIO } from '../lib/images'
 import ImageStudio from './ImageStudio'
@@ -44,6 +45,9 @@ export interface Item {
   prompt_hint?: string | null
   // Last part of the article's address on the public blog; set once it is published or scheduled there
   blog_slug?: string | null
+  // Group of articles this one belongs to (Drafts → Collections) and its place in the reading order
+  collection_id?: string | null
+  collection_pos?: number | null
   status: 'draft' | 'scheduled' | 'published' | 'failed'
   published_at?: string | null
   publish_log?: Record<string, { ok: boolean; url?: string; error?: string }> | null
@@ -68,6 +72,8 @@ interface Props {
   draftNotes?: Record<string, string>
   onDraftNote?: (id: string, t: string) => void
   onNewSeries?: (name: string) => Promise<{ id: string } | null>
+  collections?: Collection[]
+  onNewCollection?: (name: string, emoji?: string | null) => Promise<Collection | null>
   item: Item | null
   onSaved: (item: Item) => void
   onScheduled: () => void
@@ -95,7 +101,7 @@ const empty = (connected: Partial<Record<Platform, unknown>> = {}): Omit<Item, '
   schedule_time: null,
 })
 
-export default function UnifiedComposer({ userId, accounts = {}, connections = [], structure = null, tagOptions = [], trends = null, myNotes = [], seriesRules = {}, library = [], scratch = '', onScratch = () => {}, draftNotes = {}, onDraftNote, onNewSeries, item, onSaved, onScheduled }: Props) {
+export default function UnifiedComposer({ userId, accounts = {}, connections = [], structure = null, tagOptions = [], trends = null, myNotes = [], seriesRules = {}, library = [], scratch = '', onScratch = () => {}, draftNotes = {}, onDraftNote, onNewSeries, collections = [], onNewCollection, item, onSaved, onScheduled }: Props) {
   const [id, setId] = useState<string | null>(item?.id || null)
   const [draft, setDraft] = useState(() => (item ? { ...empty(accounts), ...item } : empty(accounts)))
   const [saveState, setSaveState] = useState<'idle' | 'dirty' | 'saving' | 'saved' | 'error'>('idle')
@@ -264,6 +270,8 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
         overrides: draft.overrides || {},
         accounts: draft.accounts || {},
         blog_slug: draft.kind === 'blog' ? (draft.blog_slug || null) : null,
+        collection_id: draft.kind === 'blog' ? (draft.collection_id ?? null) : null,
+        collection_pos: draft.kind === 'blog' ? (draft.collection_pos ?? null) : null,
         // Everything composed is filed under the publication: short-form as a Note/Post, long-form as Longform
         ...(structure ? {
           publication_id: draft.publication_id ?? structure.publication.id, series_id: draft.series_id ?? null, bucket_id: draft.bucket_id ?? null,
@@ -279,7 +287,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
         : supabase.from('items').insert(payload).select().single()
       let { data, error } = await q
       if (!error) setSaveError(null)
-      const OPTIONAL = ['blog_slug', 'overrides', 'accounts', 'planned_time', 'publication_id', 'series_id', 'bucket_id', 'format', 'hook', 'stage', 'planned_for', 'source_item_id', 'tags']
+      const OPTIONAL = ['collection_id', 'collection_pos', 'blog_slug', 'overrides', 'accounts', 'planned_time', 'publication_id', 'series_id', 'bucket_id', 'format', 'hook', 'stage', 'planned_for', 'source_item_id', 'tags']
       if (error && new RegExp(OPTIONAL.join('|')).test(error.message)) {
         const slim: Record<string, unknown> = { ...payload }
         for (const k of OPTIONAL) delete slim[k]
@@ -739,6 +747,19 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                     {structure.series.map((x) => <option key={x.id} value={x.id}>{seriesEmoji(x)} {x.name}</option>)}
                   </select>
                 </label>
+                {isLong && (
+                  <label className="flex items-center gap-1.5 text-gray-700 font-medium" title="Group this article with others in Drafts">Collection
+                    <select value={draft.collection_id || ''} onChange={async (e) => {
+                      if (e.target.value !== '__new__') return update({ collection_id: e.target.value || null, collection_pos: null })
+                      const name = onNewCollection ? window.prompt('Name your new collection') : null
+                      if (name?.trim()) { const made = await onNewCollection!(name.trim(), COLLECTION_EMOJIS[0]); if (made) update({ collection_id: made.id, collection_pos: null }) }
+                    }} className="h-8 text-sm bg-white border border-gray-200 rounded-lg px-2 font-normal">
+                      <option value="">Not in a collection</option>
+                      {onNewCollection && <option value="__new__">＋ New collection…</option>}
+                      {collections.map((c) => <option key={c.id} value={c.id}>{c.emoji ? c.emoji + ' ' : ''}{c.name}</option>)}
+                    </select>
+                  </label>
+                )}
                 {onNewSeries && (newSeries === null
                   ? <button type="button" onClick={() => setNewSeries('')} className="h-8 px-3 rounded-lg text-sm font-medium bg-white border border-dashed border-orange-300 text-orange-800 hover:bg-orange-50">＋ New series</button>
                   : <span className="flex items-center gap-1.5">

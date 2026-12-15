@@ -235,3 +235,26 @@ Environment variables:
 
 - Social Queue (Vercel): `BLOG_DEPLOY_HOOK_URL` = the deploy hook from the blog's Vercel project (Settings → Git → Deploy Hooks, branch `main`). Optional `NEXT_PUBLIC_BLOG_URL` when the blog moves to its own domain (default `https://media-mike.vercel.app`).
 - Blog (Vercel): `SOCIALQUEUE_SUPABASE_URL` and `SOCIALQUEUE_SUPABASE_ANON_KEY` = the same values as this app's `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+
+## 13. Collections (grouping articles inside Drafts)
+
+A collection is a named, ordered group of longform articles — a series of parts, a book draft. An article belongs to at most one collection; `collection_pos` orders the parts inside it. Deleting a collection unfiles its articles rather than deleting them.
+
+```sql
+CREATE TABLE IF NOT EXISTS collections (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  emoji TEXT,
+  color INT NOT NULL DEFAULT 0,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE collections ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "own collections" ON collections;
+CREATE POLICY "own collections" ON collections FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+ALTER TABLE items ADD COLUMN IF NOT EXISTS collection_id UUID REFERENCES collections(id) ON DELETE SET NULL;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS collection_pos INT;
+CREATE INDEX IF NOT EXISTS items_collection_idx ON items (collection_id, collection_pos);
+```
