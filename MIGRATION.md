@@ -233,7 +233,7 @@ The view runs with its owner's rights on purpose (that is how it shows published
 
 Environment variables:
 
-- Social Queue (Vercel): `BLOG_DEPLOY_HOOK_URL` = the deploy hook from the blog's Vercel project (Settings → Git → Deploy Hooks, branch `main`). Optional `NEXT_PUBLIC_BLOG_URL` when the blog moves to its own domain (default `https://media-mike.vercel.app`).
+- Social Queue (Vercel): `BLOG_DEPLOY_HOOK_URL` = the deploy hook from the blog's Vercel project (Settings → Git → Deploy Hooks, branch `main`). Optional `NEXT_PUBLIC_BLOG_URL` when the blog moves to its own domain (default `https://www.mediamike.blog`).
 - Blog (Vercel): `SOCIALQUEUE_SUPABASE_URL` and `SOCIALQUEUE_SUPABASE_ANON_KEY` = the same values as this app's `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 
 ## 13. Collections (grouping articles inside Drafts)
