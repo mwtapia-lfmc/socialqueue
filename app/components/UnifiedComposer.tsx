@@ -16,6 +16,7 @@ import SubstackNotePreview from './SubstackNotePreview'
 import LinkedInArticlePreview from './LinkedInArticlePreview'
 import { seriesEmoji, slugTag, type StructureData, type TagInfo } from '../lib/structure'
 import type { Connection } from './Accounts'
+import { BLOG_HOST, blogPostUrl, blogSlug } from '../lib/blog'
 
 export interface Item {
   id: string
@@ -41,6 +42,8 @@ export interface Item {
   source_item_id?: string | null
   tags?: string[] | null
   prompt_hint?: string | null
+  // Last part of the article's address on the public blog; set once it is published or scheduled there
+  blog_slug?: string | null
   status: 'draft' | 'scheduled' | 'published' | 'failed'
   published_at?: string | null
   publish_log?: Record<string, { ok: boolean; url?: string; error?: string }> | null
@@ -260,6 +263,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
         analysis: draft.analysis,
         overrides: draft.overrides || {},
         accounts: draft.accounts || {},
+        blog_slug: draft.kind === 'blog' ? (draft.blog_slug || null) : null,
         // Everything composed is filed under the publication: short-form as a Note/Post, long-form as Longform
         ...(structure ? {
           publication_id: draft.publication_id ?? structure.publication.id, series_id: draft.series_id ?? null, bucket_id: draft.bucket_id ?? null,
@@ -275,7 +279,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
         : supabase.from('items').insert(payload).select().single()
       let { data, error } = await q
       if (!error) setSaveError(null)
-      const OPTIONAL = ['overrides', 'accounts', 'planned_time', 'publication_id', 'series_id', 'bucket_id', 'format', 'hook', 'stage', 'planned_for', 'source_item_id', 'tags']
+      const OPTIONAL = ['blog_slug', 'overrides', 'accounts', 'planned_time', 'publication_id', 'series_id', 'bucket_id', 'format', 'hook', 'stage', 'planned_for', 'source_item_id', 'tags']
       if (error && new RegExp(OPTIONAL.join('|')).test(error.message)) {
         const slim: Record<string, unknown> = { ...payload }
         for (const k of OPTIONAL) delete slim[k]
@@ -286,7 +290,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
       }
       if (error) {
         console.error('Save failed:', error)
-        setSaveError(error.message)
+        setSaveError(/items_blog_address_unique/.test(error.message) ? 'another article already uses that blog address' : error.message)
         setSaveState('error')
         return null
       }
@@ -385,7 +389,8 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
   const schedule = async () => {
     if (!scheduleDate || !scheduleTime) { alert('Pick a date and time'); return }
     setScheduling(true)
-    const saved = await persist({ status: 'scheduled', schedule_date: scheduleDate, schedule_time: scheduleTime })
+    if (isLong && !liveSlug) { setScheduling(false); alert('Give the article a title first'); return }
+    const saved = await persist({ status: 'scheduled', schedule_date: scheduleDate, schedule_time: scheduleTime, ...(isLong ? { blog_slug: liveSlug } : {}) })
     setScheduling(false)
     if (!saved) return
     setShowSchedule(false)
@@ -407,6 +412,31 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
     if (!r.ok) { alert(data.error || 'Publish failed'); onScheduled(); return }
     const failures = Object.entries(data.log || {}).filter(([, v]: any) => !v.ok)
     if (failures.length) alert('Some platforms failed:\n' + failures.map(([p, v]: any) => `${p}: ${v.error}`).join('\n'))
+    reset()
+    onScheduled()
+  }
+
+  // The address this article gets on the blog: what was typed, or else made from the title
+  const liveSlug = blogSlug(draft.blog_slug || draft.title || '')
+  const onBlog = isLong && draft.status === 'published' && !!draft.blog_slug && !!draft.publish_log?.blog?.ok
+  const blogCall = async (action: 'publish' | 'unpublish') => {
+    if (!id && action === 'unpublish') return
+    if (action === 'publish') {
+      if (!liveSlug || !draft.content.trim()) { alert('The article needs a title and some text first'); return }
+      if (!onBlog && !confirm(`Publish this article to the blog now?\n\n${BLOG_HOST}/posts/${liveSlug}`)) return
+    } else if (!confirm('Take this article off the blog? It goes back to your drafts.')) return
+    setPosting(true)
+    const saved = await persist(action === 'publish' ? { blog_slug: liveSlug } : {})
+    if (!saved) { setPosting(false); return }
+    const r = await authedFetch('/api/publish', { method: 'POST', body: JSON.stringify({ id: saved.id, action }) })
+    const data = await r.json()
+    setPosting(false)
+    if (!r.ok) {
+      alert(/blog_slug/.test(data.error || '') && !/address/.test(data.error || '') ? 'The database is missing the blog column. Run block 12 in MIGRATION.md first.' : data.error || 'That did not work')
+      return
+    }
+    if (data.warning) alert(data.warning)
+    else if (action === 'publish') alert(`${onBlog ? 'Updated' : 'Published'}. The blog takes about a minute to rebuild.\n\n${data.url}`)
     reset()
     onScheduled()
   }
@@ -722,7 +752,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                   <input type="time" value={(draft.planned_time || '').slice(0, 5)} onChange={(e) => update({ planned_time: e.target.value || null, planned_for: draft.planned_for || ymdLocal(new Date()) })} className="h-6 bg-transparent text-xs" />
                   {draft.planned_for && <button type="button" onClick={() => update({ planned_for: null, planned_time: null })} className="text-blue-400 hover:text-red-600">×</button>}
                 </span>
-                <span className="text-gray-400">{isLong ? "Saved here, then pasted into Substack — it can't be posted to from this app." : 'Every post is also filed here as a Substack Note — saved, then pasted into Substack.'}</span>
+                <span className="text-gray-400">{isLong ? "Publishes to your blog from here. Substack is still a paste — it can't be posted to from this app." : 'Every post is also filed here as a Substack Note — saved, then pasted into Substack.'}</span>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <span className="text-gray-500 mr-1">Tags</span>
@@ -736,6 +766,21 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                 <input value={newTag} onChange={(e) => setNewTag(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTag(newTag) } }} onBlur={() => newTag.trim() && addTag(newTag)}
                   placeholder="+ new tag" className="h-7 w-28 px-2 rounded-full border border-dashed border-orange-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-orange-200" />
               </div>
+            </div>
+          )}
+
+          {isLong && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-sm font-medium border ${onBlog ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-gray-200 bg-white text-gray-700'}`}>
+                <span className={`h-2.5 w-2.5 rounded-full ${onBlog ? 'bg-emerald-400' : draft.status === 'scheduled' ? 'bg-blue-400' : 'bg-gray-300'}`} />🌐 Blog{onBlog ? ' · live' : draft.status === 'scheduled' ? ' · scheduled' : ''}
+              </span>
+              <label className="flex items-center gap-1 text-gray-500 min-w-0">
+                <span className="hidden sm:inline">{BLOG_HOST}/posts/</span>
+                <input value={draft.blog_slug || ''} disabled={onBlog} onChange={(e) => update({ blog_slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 80) })}
+                  placeholder={blogSlug(draft.title || '') || 'made-from-the-title'} title={onBlog ? 'The address is fixed while the article is live, so links to it keep working' : 'The article\'s address on the blog. Leave empty to make it from the title.'}
+                  className="h-8 w-56 max-w-full px-2 text-sm bg-white border border-gray-200 rounded-lg text-gray-800 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:bg-gray-50 disabled:text-gray-500" />
+              </label>
+              {onBlog && <a href={blogPostUrl(draft.blog_slug!)} target="_blank" rel="noopener" className="text-sky-600 hover:underline">View on the blog ↗</a>}
             </div>
           )}
 
@@ -908,7 +953,21 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
               {posting ? <span className="sq-pulse">Posting…</span> : '🚀 Post now'}
             </button>
           )}
-          {type !== 'post' ? null : !showSchedule ? (
+          {isLong && onBlog && (
+            <>
+              <button type="button" onClick={() => blogCall('unpublish')} disabled={posting} className="px-4 py-2.5 rounded-xl text-sm font-medium text-red-700 bg-red-50 hover:bg-red-100 disabled:opacity-50">Remove from blog</button>
+              <button type="button" onClick={() => blogCall('publish')} disabled={posting || !draft.content.trim()} className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-gray-900 text-white hover:bg-gray-700 disabled:opacity-50">
+                {posting ? <span className="sq-pulse">Updating…</span> : '🔄 Update blog'}
+              </button>
+            </>
+          )}
+          {isLong && !onBlog && !showSchedule && (
+            <button type="button" onClick={() => blogCall('publish')} disabled={posting || !draft.content.trim()}
+              className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-gray-900 text-white hover:bg-gray-700 disabled:opacity-50">
+              {posting ? <span className="sq-pulse">Publishing…</span> : '🌐 Publish to blog'}
+            </button>
+          )}
+          {onBlog ? null : !showSchedule ? (
             <button type="button" onClick={() => setShowSchedule(true)} disabled={!draft.content.trim()} className="sq-btn-primary px-5 py-2.5 rounded-xl text-sm font-semibold">
               📅 Schedule →
             </button>

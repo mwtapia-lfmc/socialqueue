@@ -61,8 +61,9 @@ export default function ScheduledPosts({ items, onEdit, onUnschedule, onDelete, 
             ))}</div>
           )}
           <div className="flex gap-1 mt-2 flex-wrap">
+            {tone === 'green' && it.kind === 'blog' && it.blog_slug && it.publish_log?.blog?.ok && <button onClick={() => onEdit(it)} className="text-xs px-2.5 py-1 rounded-lg text-indigo-700 hover:bg-indigo-50 font-medium">Edit or remove from blog</button>}
             {tone !== 'green' && <button onClick={() => onEdit(it)} className="text-xs px-2.5 py-1 rounded-lg text-indigo-700 hover:bg-indigo-50 font-medium">Edit</button>}
-            {tone !== 'green' && it.kind === 'post' && (
+            {tone !== 'green' && (it.kind === 'post' || it.blog_slug) && (
               <button onClick={() => publish(it)} disabled={publishing === it.id} className="text-xs px-2.5 py-1 rounded-lg bg-gray-900 text-white hover:bg-gray-700 disabled:opacity-50">
                 {publishing === it.id ? <span className="sq-pulse">Publishing…</span> : tone === 'red' ? 'Retry now' : 'Publish now'}
               </button>

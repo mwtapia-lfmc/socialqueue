@@ -1,5 +1,6 @@
 import { serviceClient } from '../../../lib/supabaseServer'
 import { publishItem } from '../../../lib/publish'
+import { publishBlogItem, rebuildBlog } from '../../../lib/blog'
 
 function nowIn(tz: string) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
@@ -26,5 +27,24 @@ export async function GET(request: Request) {
 
   const results = []
   for (const item of due || []) results.push({ id: item.id, ...(await publishItem(db, item, { stagger: true })) })
-  return Response.json({ checked: `${date} ${time}`, published: results })
+
+  // Longform scheduled for the blog: mark each one published, then rebuild the blog once.
+  // A missing blog_slug column (MIGRATION.md §12 not run yet) must not stop social posts, so errors are only reported.
+  const { data: dueBlog, error: blogError } = await db
+    .from('items')
+    .select('*')
+    .eq('status', 'scheduled')
+    .eq('kind', 'blog')
+    .not('blog_slug', 'is', null)
+    .or(`schedule_date.lt.${date},and(schedule_date.eq.${date},schedule_time.lte.${time})`)
+    .limit(20)
+  const blog = []
+  for (const item of dueBlog || []) {
+    const r = await publishBlogItem(db, item, { rebuild: false })
+    if (r.status === 'failed') await db.from('items').update({ status: 'failed', publish_log: { blog: { ok: false, error: r.error } } }).eq('id', item.id)
+    blog.push({ id: item.id, status: r.status })
+  }
+  const blogWarning = blog.some((b) => b.status === 'published') ? await rebuildBlog() : null
+
+  return Response.json({ checked: `${date} ${time}`, published: results, blog, blogError: blogError?.message, blogWarning })
 }

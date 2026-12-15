@@ -191,6 +191,8 @@ export default function Home() {
   const schedule = (item: Item, date: string, time: string) => setStatus(item, { status: 'scheduled', schedule_date: date, schedule_time: time })
   const unschedule = (item: Item) => setStatus(item, { status: 'draft', schedule_date: null, schedule_time: null, publish_log: null })
   const remove = async (item: Item) => {
+    // A live blog article comes off the blog first, so the public site is rebuilt without it
+    if (item.kind === 'blog' && item.blog_slug && item.status === 'published' && item.publish_log?.blog?.ok) await authedFetch('/api/publish', { method: 'POST', body: JSON.stringify({ id: item.id, action: 'unpublish' }) }).catch(() => {})
     const { error } = await supabase.from('items').delete().eq('id', item.id)
     if (error) { alert('Delete failed: ' + error.message); return }
     setItems((prev) => prev.filter((i) => i.id !== item.id))
@@ -226,6 +228,7 @@ export default function Home() {
     const r = await authedFetch('/api/publish', { method: 'POST', body: JSON.stringify({ id: item.id }) })
     const data = await r.json()
     if (!r.ok) alert(data.error || 'Publish failed')
+    else if (data.warning) alert(data.warning)
     await loadItems(user.id); loadProfiles(user.id, true)
   }
 

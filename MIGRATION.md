@@ -203,3 +203,35 @@ CREATE TABLE IF NOT EXISTS notes (
 ALTER TABLE notes ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "own notes" ON notes FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 ```
+
+## 12. Blog destination for longform (the public Media Mike blog)
+
+Longform can be published or scheduled to the blog. The blog is a separate static site; when it rebuilds it reads this view with the public (anon) key. The view is the only thing the public can see: live blog articles, and only these columns. Drafts, scheduled items, short posts, notes and connected accounts stay behind the existing row-level security.
+
+An article is in the view only after **Publish to blog** (or its scheduled time) has run, which records `publish_log.blog.ok`. Marking a longform piece as published elsewhere in the app does not put it on the blog.
+
+```sql
+ALTER TABLE items ADD COLUMN IF NOT EXISTS blog_slug TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS items_blog_address_unique ON items (blog_slug) WHERE blog_slug IS NOT NULL;
+
+CREATE OR REPLACE VIEW public_blog_posts AS
+  SELECT i.blog_slug AS slug, i.title, i.hook, i.content, i.image_urls, i.tags,
+         s.key AS series_key, s.name AS series_name, i.published_at
+  FROM items i
+  LEFT JOIN series s ON s.id = i.series_id
+  WHERE i.kind = 'blog'
+    AND i.status = 'published'
+    AND i.blog_slug IS NOT NULL
+    AND i.published_at IS NOT NULL
+    AND (i.publish_log -> 'blog' ->> 'ok') = 'true';
+
+REVOKE ALL ON public_blog_posts FROM anon, authenticated;
+GRANT SELECT ON public_blog_posts TO anon, authenticated;
+```
+
+The view runs with its owner's rights on purpose (that is how it shows published articles past row-level security), so Supabase's advisor will flag it as a "security definer view". That is expected here. It shows every user's live blog articles, which is right while this app has one writer.
+
+Environment variables:
+
+- Social Queue (Vercel): `BLOG_DEPLOY_HOOK_URL` = the deploy hook from the blog's Vercel project (Settings → Git → Deploy Hooks, branch `main`). Optional `NEXT_PUBLIC_BLOG_URL` when the blog moves to its own domain (default `https://media-mike.vercel.app`).
+- Blog (Vercel): `SOCIALQUEUE_SUPABASE_URL` and `SOCIALQUEUE_SUPABASE_ANON_KEY` = the same values as this app's `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
