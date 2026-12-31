@@ -766,7 +766,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                       {open && (
                         <div className="px-3 pb-3 pl-9 space-y-2">
                           {n.where && <div className="text-xs text-gray-500 italic pl-2 border-l-2 border-violet-200">“{n.where}”</div>}
-                          {n.how && <ul className="text-xs text-violet-900 space-y-0.5">{n.how.split(/(?<=[.;])\s+/).filter(Boolean).map((h, k) => <li key={k} className="flex gap-1.5"><span>→</span><span>{h.replace(/[.;]$/, '')}</span></li>)}</ul>}
+                          {n.how && <ul className="text-xs text-violet-900 space-y-0.5">{n.how.split(/(?<=[?.;])\s+/).filter(Boolean).map((h, k) => <li key={k} className="flex gap-1.5"><span>→</span><span>{h.replace(/[.;]$/, '')}</span></li>)}</ul>}
                           {fx && fx !== 'loading' && (
                             <div className="rounded-lg bg-violet-50 border border-violet-100 p-2.5 space-y-1 text-xs">
                               <div className="text-gray-900">{fx.example}</div>
