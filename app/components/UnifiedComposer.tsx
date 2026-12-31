@@ -7,6 +7,7 @@ import type { TrendSource } from '../api/trends/route'
 import { pickNotes, type Note } from '../lib/notes'
 import { titlePrefix, type SeriesRules } from '../lib/seriesRules'
 import Sticky, { STICKY_DEFAULT, type StickyState } from './Sticky'
+import BlockEditor from './BlockEditor'
 import { COLLECTION_EMOJIS, type Collection } from '../lib/collections'
 import { PLATFORM_LIMITS, PLATFORM_META, countChars, countWords, markdownToHtml, markdownToSocial, type Platform } from '../lib/text'
 import { RATIOS, PLATFORM_RATIO } from '../lib/images'
@@ -244,6 +245,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
     openEdit(i, fx.passage, fx.example)
   }
   const [openNotes, setOpenNotes] = useState<Record<number, boolean>>({})
+  const [blocksView, setBlocksView] = useState(false)
   const [grading, setGrading] = useState(false)
   const gradeIt = async () => {
     setGrading(true)
@@ -715,14 +717,26 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
               </div>
             )}
 
-            <textarea
-              ref={textareaRef}
-              value={draft.content}
-              onChange={(e) => update({ content: e.target.value })}
-              placeholder={type === 'longform' ? 'Write your article. **bold**, _italic_, ## headings, - lists…' : "What's happening? **bold** and _italic_ become styled text on social."}
-              rows={draft.kind === 'blog' ? 14 : 7}
-              className="w-full p-4 text-[15px] leading-relaxed border border-gray-200 rounded-xl bg-white/70 focus:outline-none focus:ring-2 focus:ring-indigo-400 resize-y"
-            />
+            {isLong && (
+              <div className="flex justify-end mb-1.5">
+                <div className="inline-flex rounded-lg border border-gray-200 bg-white text-xs overflow-hidden">
+                  <button type="button" onClick={() => setBlocksView(false)} className={`px-2.5 py-1 ${!blocksView ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>Write</button>
+                  <button type="button" onClick={() => setBlocksView(true)} className={`px-2.5 py-1 ${blocksView ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>⋮⋮ Blocks</button>
+                </div>
+              </div>
+            )}
+            {isLong && blocksView ? (
+              <BlockEditor content={draft.content} onChange={(content) => update({ content })} />
+            ) : (
+              <textarea
+                ref={textareaRef}
+                value={draft.content}
+                onChange={(e) => update({ content: e.target.value })}
+                placeholder={type === 'longform' ? 'Write your article. **bold**, _italic_, ## headings, - lists…' : "What's happening? **bold** and _italic_ become styled text on social."}
+                rows={draft.kind === 'blog' ? 14 : 7}
+                className="w-full p-4 text-[15px] leading-relaxed border border-gray-200 rounded-xl bg-white/70 focus:outline-none focus:ring-2 focus:ring-indigo-400 resize-y"
+              />
+            )}
 
             {(toneOffer || undoText) && (
               <div className="flex flex-wrap items-center gap-2 mt-2 rounded-lg bg-indigo-50 border border-indigo-100 px-3 py-2 sq-fade-in">
