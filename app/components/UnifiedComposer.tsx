@@ -216,12 +216,14 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
   }
   // "Fix it here": a field under a note that edits the draft live. `start`/`text` track the span it owns inside the draft.
   const [edits, setEdits] = useState<Record<number, { start: number; text: string; label: string }>>({})
-  const openEdit = (i: number, anchor: string, initial?: string) => {
+  // after=true: insert new words right after the quoted passage instead of replacing it (answers to the questions)
+  const openEdit = (i: number, anchor: string, initial?: string, question?: string, after = false) => {
     const content = draft.content
     let start = anchor ? content.indexOf(anchor) : -1
     let text = anchor
-    let label = 'Editing the quoted passage — changes land in your draft as you type.'
-    if (start < 0) { start = content.length; text = ''; label = 'No single spot for this note — what you write here goes at the end of your draft.' }
+    const label = question || ''
+    if (start >= 0 && after) { start += anchor.length; text = '' }
+    if (start < 0) { start = content.length; text = '' }
     if (initial !== undefined) { update({ content: content.slice(0, start) + initial + content.slice(start + text.length) }); text = initial }
     setEdits((e) => ({ ...e, [i]: { start, text, label } }))
   }
@@ -232,7 +234,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
     // Prefer the span where we left it (a short edit like "a" could otherwise match earlier text)
     const found = ed.text ? (content.startsWith(ed.text, ed.start) ? ed.start : content.indexOf(ed.text)) : -1
     const start = found >= 0 ? found : Math.min(ed.start, content.length)
-    const lead = start === content.length && !ed.text && content && !content.endsWith('\n\n') ? '\n\n' : ''
+    const lead = ed.text ? '' : start === content.length ? (content && !content.endsWith('\n\n') ? '\n\n' : '') : start > 0 && !/\s/.test(content[start - 1]) ? ' ' : ''
     update({ content: content.slice(0, start) + lead + next + content.slice(start + ed.text.length) })
     setEdits((e) => ({ ...e, [i]: { ...ed, start: start + lead.length, text: next } }))
   }
@@ -766,7 +768,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                       {open && (
                         <div className="px-3 pb-3 pl-9 space-y-2">
                           {n.where && <div className="text-xs text-gray-500 italic pl-2 border-l-2 border-violet-200">“{n.where}”</div>}
-                          {n.how && <ul className="text-xs text-violet-900 space-y-0.5">{n.how.split(/(?<=[?.;])\s+/).filter(Boolean).map((h, k) => <li key={k} className="flex gap-1.5"><span>→</span><span>{h.replace(/[.;]$/, '')}</span></li>)}</ul>}
+                          {n.how && <ul className="text-xs text-violet-900 space-y-0.5">{n.how.split(/(?<=[?.;])\s+/).filter(Boolean).map((h, k) => <li key={k}><button type="button" onClick={() => edits[i] ? setEdits((e) => ({ ...e, [i]: { ...e[i], label: h } })) : openEdit(i, n.where || '', undefined, h, true)} className="text-left flex gap-1.5 hover:text-violet-600"><span>→</span><span className="underline decoration-violet-200 underline-offset-2">{h.replace(/[.;]$/, '')}</span></button></li>)}</ul>}
                           {fx && fx !== 'loading' && (
                             <div className="rounded-lg bg-violet-50 border border-violet-100 p-2.5 space-y-1 text-xs">
                               <div className="text-gray-900">{fx.example}</div>
@@ -779,7 +781,8 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                           )}
                           {edits[i] ? (
                             <div className="space-y-1">
-                              <textarea autoFocus value={edits[i].text} onChange={(e) => typeEdit(i, e.target.value)} rows={Math.max(2, Math.min(8, edits[i].text.split('\n').length + 1))} placeholder="Write the fix…"
+                              {edits[i].label && <div className="text-xs font-medium text-violet-900">{edits[i].label}</div>}
+                              <textarea autoFocus value={edits[i].text} onChange={(e) => typeEdit(i, e.target.value)} rows={Math.max(2, Math.min(8, edits[i].text.split('\n').length + 1))} placeholder={edits[i].label ? 'Answer it here — it goes into your draft as you type.' : 'Write the fix…'}
                                 className="w-full text-sm px-2.5 py-2 rounded-lg border border-violet-300 bg-violet-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-300" />
                               <div className="flex items-center justify-between gap-2 text-[11px] text-violet-800/80">
                                 <span>● live in your draft{!n.where || draft.content.indexOf(n.where) < 0 ? ' · at the end' : ''}</span>
