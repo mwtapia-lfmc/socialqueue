@@ -12,6 +12,7 @@ const Grade = z.object({
   premise_clear: z.boolean(), // false when the draft hedges or buries it
   summary: z.string(),
   strengths: z.array(z.string()),
+  weaknesses: z.array(z.string()), // exactly three: the biggest things not working, bluntly
   notes: z.array(z.object({ area: z.string(), note: z.string(), where: z.string(), how: z.string() })),
 })
 
@@ -32,7 +33,7 @@ ${text.slice(0, 24000)}
 
 STRICT RULES: Do NOT rewrite, fix or paraphrase any of their sentences. Do not supply replacement wording. Notes point at what's working or not and why, and may quote a few words from the draft to show where. The writer will do the fixing.
 
-Fill in: grade (letter like "B+"), score (0-100), premise (one sentence, in plain words: what this piece is really arguing or claiming, as a sharp reader would take it — not the topic, the point; if the draft never commits to one, say the closest thing it gestures at), premise_clear (true only if a reader would state that same premise after one read), summary (two sentences), strengths (2-3), notes (3-6, most important first). For each note: area is one of Hook, Clarity, Structure, Voice, Specificity, Ending, Other; note says what's weak and why; where is a short verbatim quote (3-12 words) from the draft showing exactly where, or "" if it applies to the whole piece; how is 2-3 concrete, specific moves the writer can make to fix it (e.g. "cut the first two sentences and open on the reality-tv line", "name one show and one producer trick"), still without writing the sentences for them.`
+Fill in: grade (letter like "B+"), score (0-100), premise (one sentence, in plain words: what this piece is really arguing or claiming, as a sharp reader would take it — not the topic, the point; if the draft never commits to one, say the closest thing it gestures at), premise_clear (true only if a reader would state that same premise after one read), summary (two sentences), strengths (2-3), weaknesses (EXACTLY 3 — the biggest things not working, one blunt line each, no softening), notes (3-6, most important first). For each note: area is one of Hook, Clarity, Structure, Voice, Specificity, Ending, Other; note says what's weak and why; where is a short verbatim quote (3-12 words) from the draft showing exactly where, or "" if it applies to the whole piece; how is 2-3 concrete, specific moves the writer can make to fix it (e.g. "cut the first two sentences and open on the reality-tv line", "name one show and one producer trick"), still without writing the sentences for them.`
     const run = () => client.messages.parse({
       model: 'claude-sonnet-5',
       max_tokens: 4000,

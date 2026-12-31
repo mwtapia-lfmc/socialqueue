@@ -144,7 +144,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
   const isLong = type === 'longform'
   const [newTag, setNewTag] = useState('')
   type GradeNote = { area: string; note: string; where?: string; how?: string }
-  type Grade = { grade: string; score: number; premise?: string; premise_clear?: boolean; summary: string; strengths: string[]; notes: GradeNote[] }
+  type Grade = { grade: string; score: number; premise?: string; premise_clear?: boolean; summary: string; strengths: string[]; weaknesses?: string[]; notes: GradeNote[] }
   type GradeFix = { passage: string; example: string; why: string }
   const [titles, setTitles] = useState<{ title: string; style: string }[] | null>(null)
   const [titling, setTitling] = useState(false)
@@ -214,9 +214,32 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
       setFixes((f) => ({ ...f, [i]: d }))
     } catch (e) { alert('Could not build an example: ' + (e as Error).message); setFixes((f) => ({ ...f, [i]: null })) }
   }
-  const applyFix = (fx: GradeFix) => {
+  // "Fix it here": a field under a note that edits the draft live. `start`/`text` track the span it owns inside the draft.
+  const [edits, setEdits] = useState<Record<number, { start: number; text: string; label: string }>>({})
+  const openEdit = (i: number, anchor: string, initial?: string) => {
+    const content = draft.content
+    let start = anchor ? content.indexOf(anchor) : -1
+    let text = anchor
+    let label = 'Editing the quoted passage — changes land in your draft as you type.'
+    if (start < 0) { start = content.length; text = ''; label = 'No single spot for this note — what you write here goes at the end of your draft.' }
+    if (initial !== undefined) { update({ content: content.slice(0, start) + initial + content.slice(start + text.length) }); text = initial }
+    setEdits((e) => ({ ...e, [i]: { start, text, label } }))
+  }
+  const typeEdit = (i: number, next: string) => {
+    const ed = edits[i]; if (!ed) return
+    const content = draft.content
+    // Re-find the span in case the writer moved things around in the main editor
+    // Prefer the span where we left it (a short edit like "a" could otherwise match earlier text)
+    const found = ed.text ? (content.startsWith(ed.text, ed.start) ? ed.start : content.indexOf(ed.text)) : -1
+    const start = found >= 0 ? found : Math.min(ed.start, content.length)
+    const lead = start === content.length && !ed.text && content && !content.endsWith('\n\n') ? '\n\n' : ''
+    update({ content: content.slice(0, start) + lead + next + content.slice(start + ed.text.length) })
+    setEdits((e) => ({ ...e, [i]: { ...ed, start: start + lead.length, text: next } }))
+  }
+  const closeEdit = (i: number) => setEdits((e) => { const n = { ...e }; delete n[i]; return n })
+  const applyFix = (i: number, fx: GradeFix) => {
     if (!draft.content.includes(fx.passage)) return alert('That passage has changed since the grade — paste the example in by hand.')
-    update({ content: draft.content.replace(fx.passage, fx.example) })
+    openEdit(i, fx.passage, fx.example)
   }
   const [grading, setGrading] = useState(false)
   const gradeIt = async () => {
@@ -224,7 +247,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
     try {
       const r = await authedFetch('/api/grade-essay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: draft.title, text: draft.content, kind: isLong ? 'longform' : 'post' }) })
       const d = await r.json(); if (!r.ok) throw new Error(d.error)
-      setGrade(d); setFixes({})
+      setGrade(d); setFixes({}); setEdits({})
     } catch (e) { alert('Grading failed: ' + (e as Error).message) }
     setGrading(false)
   }
@@ -726,6 +749,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                   </div>
                 )}
                 {grade.strengths?.length > 0 && <ul className="text-sm text-emerald-800 space-y-0.5">{grade.strengths.map((x, i) => <li key={i}>✓ {x}</li>)}</ul>}
+                {(grade.weaknesses?.length || 0) > 0 && <ul className="text-sm text-red-700 space-y-0.5">{grade.weaknesses!.slice(0, 3).map((x, i) => <li key={i}><span className="font-bold">✗</span> {x}</li>)}</ul>}
                 <ul className="space-y-1.5">{grade.notes.map((n, i) => {
                   const fx = fixes[i]
                   return (
@@ -739,18 +763,31 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                           <div className="text-gray-900"><span className="font-semibold text-violet-800">One way:</span> {fx.example}</div>
                           <div className="text-gray-600">{fx.why}</div>
                           <div className="flex gap-2 pt-0.5">
-                            <button type="button" onClick={() => applyFix(fx)} className="px-2 py-1 rounded-md bg-violet-600 text-white font-medium hover:bg-violet-700">Use this</button>
+                            <button type="button" onClick={() => applyFix(i, fx)} className="px-2 py-1 rounded-md bg-violet-600 text-white font-medium hover:bg-violet-700">Use this</button>
                             <button type="button" onClick={() => navigator.clipboard.writeText(fx.example).catch(() => {})} className="px-2 py-1 rounded-md border border-gray-200 bg-white hover:border-violet-300">Copy</button>
                             <button type="button" onClick={() => setFixes((f) => ({ ...f, [i]: null }))} className="px-2 py-1 text-gray-500 hover:underline">Hide</button>
                           </div>
                         </div>
                       ) : (
-                        <button type="button" disabled={fx === 'loading'} onClick={() => showFix(i)} className="text-xs text-violet-700 hover:underline disabled:opacity-60">{fx === 'loading' ? 'Working on an example…' : '✏️ Show me an example'}</button>
+                        <div className="flex flex-wrap gap-3">
+                          {!edits[i] && <button type="button" onClick={() => openEdit(i, n.where || '')} className="text-xs text-violet-700 hover:underline">✍️ Fix it here</button>}
+                          <button type="button" disabled={fx === 'loading'} onClick={() => showFix(i)} className="text-xs text-violet-700 hover:underline disabled:opacity-60">{fx === 'loading' ? 'Working on an example…' : '✏️ Show me an example'}</button>
+                        </div>
+                      )}
+                      {edits[i] && (
+                        <div className="space-y-1">
+                          <textarea autoFocus value={edits[i].text} onChange={(e) => typeEdit(i, e.target.value)} rows={Math.max(2, Math.min(8, edits[i].text.split('\n').length + 1))} placeholder="Write the fix…"
+                            className="w-full text-sm px-2.5 py-2 rounded-lg border border-violet-300 bg-violet-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-violet-800/80">
+                            <span>● live · {edits[i].label}</span>
+                            <button type="button" onClick={() => closeEdit(i)} className="hover:underline shrink-0">Done</button>
+                          </div>
+                        </div>
                       )}
                     </li>
                   )
                 })}</ul>
-                <p className="text-[11px] text-violet-700/70">Notes only — your draft is untouched until you click “Use this”.</p>
+                <p className="text-[11px] text-violet-700/70">Notes only — your draft changes only when you type in a “Fix it here” field or click “Use this”.</p>
               </div>
             )}
             <div className="flex flex-wrap items-center gap-3 mt-2 text-xs">
