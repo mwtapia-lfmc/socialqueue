@@ -241,13 +241,14 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
     if (!draft.content.includes(fx.passage)) return alert('That passage has changed since the grade — paste the example in by hand.')
     openEdit(i, fx.passage, fx.example)
   }
+  const [openNotes, setOpenNotes] = useState<Record<number, boolean>>({})
   const [grading, setGrading] = useState(false)
   const gradeIt = async () => {
     setGrading(true)
     try {
       const r = await authedFetch('/api/grade-essay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: draft.title, text: draft.content, kind: isLong ? 'longform' : 'post' }) })
       const d = await r.json(); if (!r.ok) throw new Error(d.error)
-      setGrade(d); setFixes({}); setEdits({})
+      setGrade(d); setFixes({}); setEdits({}); setOpenNotes({})
     } catch (e) { alert('Grading failed: ' + (e as Error).message) }
     setGrading(false)
   }
@@ -736,58 +737,66 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
               </div>
             )}
             {grade && (
-              <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/60 p-4 space-y-2 sq-fade-in">
+              <div className="mt-3 rounded-xl border border-violet-200 bg-violet-50/60 p-4 space-y-3 sq-fade-in">
                 <div className="flex items-center gap-3">
-                  <span className="text-3xl font-bold text-violet-800">{grade.grade}</span>
-                  <span className="text-sm text-violet-900/80 flex-1">{grade.summary}</span>
-                  <button type="button" onClick={() => setGrade(null)} className="text-xs text-violet-700 hover:underline self-start">Close</button>
+                  <span className="text-3xl font-bold text-violet-800 leading-none">{grade.grade}</span>
+                  <span className="text-xs text-violet-700/70 font-semibold">{grade.score}/100</span>
+                  <span className="flex-1" />
+                  <button type="button" onClick={() => setGrade(null)} className="text-xs text-violet-700 hover:underline">Close</button>
                 </div>
                 {grade.premise && (
                   <div className={`rounded-lg px-3 py-2 text-sm border ${grade.premise_clear === false ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-white border-violet-100 text-gray-800'}`}>
-                    <span className="text-[10px] font-semibold uppercase text-violet-700 mr-1.5">Your premise, as I read it</span>{grade.premise}
-                    {grade.premise_clear === false && <span className="block text-xs mt-1 text-amber-800">A reader might not land here on one pass — if this is the point, say it earlier and plainer. If it isn't, the piece hasn't decided yet.</span>}
+                    <span className="text-[10px] font-semibold uppercase text-violet-700 mr-1.5">Premise</span>{grade.premise}
+                    {grade.premise_clear === false && <span className="ml-1.5 text-[10px] font-semibold uppercase text-amber-700">· not landing yet</span>}
                   </div>
                 )}
-                {grade.strengths?.length > 0 && <ul className="text-sm text-emerald-800 space-y-0.5">{grade.strengths.map((x, i) => <li key={i}>✓ {x}</li>)}</ul>}
-                {(grade.weaknesses?.length || 0) > 0 && <ul className="text-sm text-red-700 space-y-0.5">{grade.weaknesses!.slice(0, 3).map((x, i) => <li key={i}><span className="font-bold">✗</span> {x}</li>)}</ul>}
-                <ul className="space-y-1.5">{grade.notes.map((n, i) => {
-                  const fx = fixes[i]
+                <div className="grid sm:grid-cols-2 gap-3 text-sm">
+                  {grade.strengths?.length > 0 && <ul className="text-emerald-800 space-y-1">{grade.strengths.slice(0, 3).map((x, i) => <li key={i} className="flex gap-1.5"><span className="font-bold shrink-0">✓</span><span>{x}</span></li>)}</ul>}
+                  {(grade.weaknesses?.length || 0) > 0 && <ul className="text-red-700 space-y-1">{grade.weaknesses!.slice(0, 3).map((x, i) => <li key={i} className="flex gap-1.5"><span className="font-bold shrink-0">✗</span><span>{x}</span></li>)}</ul>}
+                </div>
+                <ul className="divide-y divide-violet-100 rounded-lg bg-white border border-violet-100 overflow-hidden">{grade.notes.map((n, i) => {
+                  const fx = fixes[i]; const open = !!openNotes[i]
                   return (
-                    <li key={i} className="text-sm bg-white rounded-lg px-3 py-2 border border-violet-100 space-y-1.5">
-                      <div><span className="text-[10px] font-semibold uppercase text-violet-700 mr-1.5">{n.area}</span>{n.note}</div>
-                      {n.where && <div className="text-xs text-gray-500 italic pl-1 border-l-2 border-violet-200">“{n.where}”</div>}
-                      {n.how && <div className="text-xs text-violet-900"><span className="font-semibold">How to fix:</span> {n.how}</div>}
-                      {fx && fx !== 'loading' ? (
-                        <div className="rounded-lg bg-violet-50 border border-violet-100 p-2.5 space-y-1.5 text-xs">
-                          <div className="text-gray-500"><span className="font-semibold text-gray-600">Yours:</span> {fx.passage}</div>
-                          <div className="text-gray-900"><span className="font-semibold text-violet-800">One way:</span> {fx.example}</div>
-                          <div className="text-gray-600">{fx.why}</div>
-                          <div className="flex gap-2 pt-0.5">
-                            <button type="button" onClick={() => applyFix(i, fx)} className="px-2 py-1 rounded-md bg-violet-600 text-white font-medium hover:bg-violet-700">Use this</button>
-                            <button type="button" onClick={() => navigator.clipboard.writeText(fx.example).catch(() => {})} className="px-2 py-1 rounded-md border border-gray-200 bg-white hover:border-violet-300">Copy</button>
-                            <button type="button" onClick={() => setFixes((f) => ({ ...f, [i]: null }))} className="px-2 py-1 text-gray-500 hover:underline">Hide</button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex flex-wrap gap-3">
-                          {!edits[i] && <button type="button" onClick={() => openEdit(i, n.where || '')} className="text-xs text-violet-700 hover:underline">✍️ Fix it here</button>}
-                          <button type="button" disabled={fx === 'loading'} onClick={() => showFix(i)} className="text-xs text-violet-700 hover:underline disabled:opacity-60">{fx === 'loading' ? 'Working on an example…' : '✏️ Show me an example'}</button>
-                        </div>
-                      )}
-                      {edits[i] && (
-                        <div className="space-y-1">
-                          <textarea autoFocus value={edits[i].text} onChange={(e) => typeEdit(i, e.target.value)} rows={Math.max(2, Math.min(8, edits[i].text.split('\n').length + 1))} placeholder="Write the fix…"
-                            className="w-full text-sm px-2.5 py-2 rounded-lg border border-violet-300 bg-violet-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-300" />
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-violet-800/80">
-                            <span>● live · {edits[i].label}</span>
-                            <button type="button" onClick={() => closeEdit(i)} className="hover:underline shrink-0">Done</button>
-                          </div>
+                    <li key={i} className="text-sm">
+                      <button type="button" onClick={() => setOpenNotes((o) => ({ ...o, [i]: !o[i] }))} className="w-full text-left px-3 py-2 flex items-start gap-2 hover:bg-violet-50/60">
+                        <span className={`text-[10px] mt-1 transition ${open ? 'rotate-90' : ''}`}>▶</span>
+                        <span className="text-[10px] font-semibold uppercase text-violet-700 mt-0.5 w-20 shrink-0">{n.area}</span>
+                        <span className="flex-1">{n.note}</span>
+                      </button>
+                      {open && (
+                        <div className="px-3 pb-3 pl-9 space-y-2">
+                          {n.where && <div className="text-xs text-gray-500 italic pl-2 border-l-2 border-violet-200">“{n.where}”</div>}
+                          {n.how && <ul className="text-xs text-violet-900 space-y-0.5">{n.how.split(/(?<=[.;])\s+/).filter(Boolean).map((h, k) => <li key={k} className="flex gap-1.5"><span>→</span><span>{h.replace(/[.;]$/, '')}</span></li>)}</ul>}
+                          {fx && fx !== 'loading' && (
+                            <div className="rounded-lg bg-violet-50 border border-violet-100 p-2.5 space-y-1 text-xs">
+                              <div className="text-gray-900">{fx.example}</div>
+                              <div className="flex gap-2 pt-1">
+                                <button type="button" onClick={() => applyFix(i, fx)} className="px-2 py-1 rounded-md bg-violet-600 text-white font-medium hover:bg-violet-700">Use this</button>
+                                <button type="button" onClick={() => navigator.clipboard.writeText(fx.example).catch(() => {})} className="px-2 py-1 rounded-md border border-gray-200 bg-white hover:border-violet-300">Copy</button>
+                                <button type="button" onClick={() => setFixes((f) => ({ ...f, [i]: null }))} className="px-2 py-1 text-gray-500 hover:underline">Hide</button>
+                              </div>
+                            </div>
+                          )}
+                          {edits[i] ? (
+                            <div className="space-y-1">
+                              <textarea autoFocus value={edits[i].text} onChange={(e) => typeEdit(i, e.target.value)} rows={Math.max(2, Math.min(8, edits[i].text.split('\n').length + 1))} placeholder="Write the fix…"
+                                className="w-full text-sm px-2.5 py-2 rounded-lg border border-violet-300 bg-violet-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-violet-300" />
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-violet-800/80">
+                                <span>● live in your draft{!n.where || draft.content.indexOf(n.where) < 0 ? ' · at the end' : ''}</span>
+                                <button type="button" onClick={() => closeEdit(i)} className="hover:underline shrink-0">Done</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap gap-3 text-xs">
+                              <button type="button" onClick={() => openEdit(i, n.where || '')} className="text-violet-700 font-medium hover:underline">✍️ Fix it here</button>
+                              {(!fx || fx === 'loading') && <button type="button" disabled={fx === 'loading'} onClick={() => showFix(i)} className="text-violet-700 hover:underline disabled:opacity-60">{fx === 'loading' ? 'Working…' : 'Show an example'}</button>}
+                            </div>
+                          )}
                         </div>
                       )}
                     </li>
                   )
                 })}</ul>
-                <p className="text-[11px] text-violet-700/70">Notes only — your draft changes only when you type in a “Fix it here” field or click “Use this”.</p>
               </div>
             )}
             <div className="flex flex-wrap items-center gap-3 mt-2 text-xs">

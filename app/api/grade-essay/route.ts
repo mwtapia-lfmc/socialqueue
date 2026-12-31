@@ -33,7 +33,13 @@ ${text.slice(0, 24000)}
 
 STRICT RULES: Do NOT rewrite, fix or paraphrase any of their sentences. Do not supply replacement wording. Notes point at what's working or not and why, and may quote a few words from the draft to show where. The writer will do the fixing.
 
-Fill in: grade (letter like "B+"), score (0-100), premise (one sentence, in plain words: what this piece is really arguing or claiming, as a sharp reader would take it — not the topic, the point; if the draft never commits to one, say the closest thing it gestures at), premise_clear (true only if a reader would state that same premise after one read), summary (two sentences), strengths (2-3), weaknesses (EXACTLY 3 — the biggest things not working, one blunt line each, no softening), notes (3-6, most important first). For each note: area is one of Hook, Clarity, Structure, Voice, Specificity, Ending, Other; note says what's weak and why; where is a short verbatim quote (3-12 words) from the draft showing exactly where, or "" if it applies to the whole piece; how is 2-3 concrete, specific moves the writer can make to fix it (e.g. "cut the first two sentences and open on the reality-tv line", "name one show and one producer trick"), still without writing the sentences for them.`
+Fill in, TERSE — the writer wants to do the words, not read yours:
+- grade (letter like "B+"), score (0-100)
+- premise: ONE sentence, max 18 words, plain: what the piece is really arguing (the point, not the topic). premise_clear: true only if a reader would say the same after one read.
+- summary: one sentence, max 15 words.
+- strengths: exactly 3, max 8 words each, no sentences.
+- weaknesses: exactly 3, max 8 words each, blunt, no sentences.
+- notes: 3-5, most important first. area ∈ Hook, Clarity, Structure, Voice, Specificity, Ending, Other. note: max 12 words, a headline not a paragraph. where: verbatim 3-10 word quote from the draft, or "" if whole-piece. how: 2-3 moves as short fragments separated by "; ", max 20 words total, no rewriting their sentences.`
     const run = () => client.messages.parse({
       model: 'claude-sonnet-5',
       max_tokens: 4000,
