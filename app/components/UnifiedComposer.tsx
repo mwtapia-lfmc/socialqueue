@@ -143,7 +143,9 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
   const type = typeOf(draft)
   const isLong = type === 'longform'
   const [newTag, setNewTag] = useState('')
-  type Grade = { grade: string; score: number; summary: string; strengths: string[]; notes: { area: string; note: string }[] }
+  type GradeNote = { area: string; note: string; where?: string; how?: string }
+  type Grade = { grade: string; score: number; premise?: string; premise_clear?: boolean; summary: string; strengths: string[]; notes: GradeNote[] }
+  type GradeFix = { passage: string; example: string; why: string }
   const [titles, setTitles] = useState<{ title: string; style: string }[] | null>(null)
   const [titling, setTitling] = useState(false)
   const [titleSeen, setTitleSeen] = useState<string[]>([])
@@ -201,13 +203,28 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
     setHooking(false)
   }
   const [grade, setGrade] = useState<Grade | null>(null)
+  // Worked examples, one per note, only when asked for
+  const [fixes, setFixes] = useState<Record<number, GradeFix | 'loading' | null>>({})
+  const showFix = async (i: number) => {
+    if (!grade) return
+    setFixes((f) => ({ ...f, [i]: 'loading' }))
+    try {
+      const r = await authedFetch('/api/grade-fix', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: draft.title, text: draft.content, note: grade.notes[i] }) })
+      const d = await r.json(); if (!r.ok) throw new Error(d.error)
+      setFixes((f) => ({ ...f, [i]: d }))
+    } catch (e) { alert('Could not build an example: ' + (e as Error).message); setFixes((f) => ({ ...f, [i]: null })) }
+  }
+  const applyFix = (fx: GradeFix) => {
+    if (!draft.content.includes(fx.passage)) return alert('That passage has changed since the grade — paste the example in by hand.')
+    update({ content: draft.content.replace(fx.passage, fx.example) })
+  }
   const [grading, setGrading] = useState(false)
   const gradeIt = async () => {
     setGrading(true)
     try {
       const r = await authedFetch('/api/grade-essay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: draft.title, text: draft.content, kind: isLong ? 'longform' : 'post' }) })
       const d = await r.json(); if (!r.ok) throw new Error(d.error)
-      setGrade(d)
+      setGrade(d); setFixes({})
     } catch (e) { alert('Grading failed: ' + (e as Error).message) }
     setGrading(false)
   }
@@ -702,9 +719,38 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                   <span className="text-sm text-violet-900/80 flex-1">{grade.summary}</span>
                   <button type="button" onClick={() => setGrade(null)} className="text-xs text-violet-700 hover:underline self-start">Close</button>
                 </div>
+                {grade.premise && (
+                  <div className={`rounded-lg px-3 py-2 text-sm border ${grade.premise_clear === false ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-white border-violet-100 text-gray-800'}`}>
+                    <span className="text-[10px] font-semibold uppercase text-violet-700 mr-1.5">Your premise, as I read it</span>{grade.premise}
+                    {grade.premise_clear === false && <span className="block text-xs mt-1 text-amber-800">A reader might not land here on one pass — if this is the point, say it earlier and plainer. If it isn't, the piece hasn't decided yet.</span>}
+                  </div>
+                )}
                 {grade.strengths?.length > 0 && <ul className="text-sm text-emerald-800 space-y-0.5">{grade.strengths.map((x, i) => <li key={i}>✓ {x}</li>)}</ul>}
-                <ul className="space-y-1.5">{grade.notes.map((n, i) => <li key={i} className="text-sm bg-white rounded-lg px-3 py-2 border border-violet-100"><span className="text-[10px] font-semibold uppercase text-violet-700 mr-1.5">{n.area}</span>{n.note}</li>)}</ul>
-                <p className="text-[11px] text-violet-700/70">Notes only. Nothing was changed in your draft.</p>
+                <ul className="space-y-1.5">{grade.notes.map((n, i) => {
+                  const fx = fixes[i]
+                  return (
+                    <li key={i} className="text-sm bg-white rounded-lg px-3 py-2 border border-violet-100 space-y-1.5">
+                      <div><span className="text-[10px] font-semibold uppercase text-violet-700 mr-1.5">{n.area}</span>{n.note}</div>
+                      {n.where && <div className="text-xs text-gray-500 italic pl-1 border-l-2 border-violet-200">“{n.where}”</div>}
+                      {n.how && <div className="text-xs text-violet-900"><span className="font-semibold">How to fix:</span> {n.how}</div>}
+                      {fx && fx !== 'loading' ? (
+                        <div className="rounded-lg bg-violet-50 border border-violet-100 p-2.5 space-y-1.5 text-xs">
+                          <div className="text-gray-500"><span className="font-semibold text-gray-600">Yours:</span> {fx.passage}</div>
+                          <div className="text-gray-900"><span className="font-semibold text-violet-800">One way:</span> {fx.example}</div>
+                          <div className="text-gray-600">{fx.why}</div>
+                          <div className="flex gap-2 pt-0.5">
+                            <button type="button" onClick={() => applyFix(fx)} className="px-2 py-1 rounded-md bg-violet-600 text-white font-medium hover:bg-violet-700">Use this</button>
+                            <button type="button" onClick={() => navigator.clipboard.writeText(fx.example).catch(() => {})} className="px-2 py-1 rounded-md border border-gray-200 bg-white hover:border-violet-300">Copy</button>
+                            <button type="button" onClick={() => setFixes((f) => ({ ...f, [i]: null }))} className="px-2 py-1 text-gray-500 hover:underline">Hide</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button type="button" disabled={fx === 'loading'} onClick={() => showFix(i)} className="text-xs text-violet-700 hover:underline disabled:opacity-60">{fx === 'loading' ? 'Working on an example…' : '✏️ Show me an example'}</button>
+                      )}
+                    </li>
+                  )
+                })}</ul>
+                <p className="text-[11px] text-violet-700/70">Notes only — your draft is untouched until you click “Use this”.</p>
               </div>
             )}
             <div className="flex flex-wrap items-center gap-3 mt-2 text-xs">
