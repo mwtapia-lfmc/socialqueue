@@ -14,6 +14,8 @@ const Grade = z.object({
   strengths: z.array(z.string()),
   weaknesses: z.array(z.string()), // exactly three: the biggest things not working, bluntly
   notes: z.array(z.object({ area: z.string(), note: z.string(), where: z.string(), how: z.string() })),
+  verdict: z.enum(['ship', 'one_fix', 'rework']), // the editor's call
+  final: z.string(),                               // one line: the single thing to do next
 })
 
 export async function POST(request: Request) {
@@ -39,7 +41,8 @@ Fill in, TERSE — the writer wants to do the words, not read yours:
 - summary: one sentence, max 15 words.
 - strengths: exactly 3, max 8 words each, no sentences.
 - weaknesses: exactly 3, max 8 words each, blunt, no sentences.
-- notes: 3-5, most important first. area ∈ Hook, Clarity, Structure, Voice, Specificity, Ending, Other. note: max 12 words, a headline not a paragraph. where: verbatim 3-10 word quote from the draft, or "" if whole-piece. how: 2-3 moves as short fragments separated by "; ", max 20 words total, no rewriting their sentences.`
+- notes: 3-5, most important first. area ∈ Hook, Clarity, Structure, Voice, Specificity, Ending, Other. note: max 12 words, a headline not a paragraph. where: verbatim 3-10 word quote from the draft, or "" if whole-piece. how: 2-3 moves as short fragments separated by "; ", max 20 words total, no rewriting their sentences.
+- verdict: "ship" (post it), "one_fix" (one thing stands between this and shipping), or "rework" (the premise or structure needs another pass). final: ONE line, max 14 words, the writer's main goal right now — e.g. "Fix the opening, then ship." or "Ship it." or "Decide what you're actually arguing first."`
     const run = () => client.messages.parse({
       model: 'claude-sonnet-5',
       max_tokens: 4000,

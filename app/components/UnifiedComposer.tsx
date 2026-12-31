@@ -144,7 +144,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
   const isLong = type === 'longform'
   const [newTag, setNewTag] = useState('')
   type GradeNote = { area: string; note: string; where?: string; how?: string }
-  type Grade = { grade: string; score: number; premise?: string; premise_clear?: boolean; summary: string; strengths: string[]; weaknesses?: string[]; notes: GradeNote[] }
+  type Grade = { grade: string; score: number; premise?: string; premise_clear?: boolean; summary: string; strengths: string[]; weaknesses?: string[]; notes: GradeNote[]; verdict?: 'ship' | 'one_fix' | 'rework'; final?: string }
   type GradeFix = { passage: string; example: string; why: string }
   const [titles, setTitles] = useState<{ title: string; style: string }[] | null>(null)
   const [titling, setTitling] = useState(false)
@@ -797,6 +797,12 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
                     </li>
                   )
                 })}</ul>
+                {grade.final && (
+                  <div className={`rounded-lg px-3 py-2.5 text-sm font-semibold flex items-center gap-2.5 border ${grade.verdict === 'ship' ? 'bg-emerald-600 border-emerald-600 text-white' : grade.verdict === 'rework' ? 'bg-red-50 border-red-200 text-red-800' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                    <span className="text-base leading-none">{grade.verdict === 'ship' ? '🚀' : grade.verdict === 'rework' ? '🔁' : '🎯'}</span>
+                    <span>{grade.final}</span>
+                  </div>
+                )}
               </div>
             )}
             <div className="flex flex-wrap items-center gap-3 mt-2 text-xs">
