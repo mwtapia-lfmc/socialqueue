@@ -316,7 +316,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
     if (saveState !== 'dirty') return
     const meaningful = draft.content.trim() || (draft.title || '').trim() || (draft.image_urls || []).length
     if (!meaningful) return
-    const t = setTimeout(() => persist(), 900)
+    const t = setTimeout(() => persist(), 1500)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft, saveState])
@@ -481,12 +481,14 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
   const previewRatio = RATIOS[PLATFORM_RATIO[draft.kind === 'blog' ? 'blog' : selectedPlatforms[0] || 'threads']]
   const firstImage = draft.image_urls?.[0]
 
+  // The label keeps the same footprint in every state so autosave never reflows the header (that reflow read as a "flinch" while typing)
   const saveLabel =
     saveState === 'saving' ? 'Saving…'
-    : saveState === 'saved' && savedAt ? `Saved ${savedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${saveError ? ' · ' + saveError : ''}`
-    : saveState === 'error' ? `Save failed${saveError ? ': ' + saveError : ''}`
-    : saveState === 'dirty' ? 'Unsaved changes'
+    : saveState === 'saved' && savedAt ? `Saved ${savedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
+    : saveState === 'error' ? 'Save failed'
+    : saveState === 'dirty' ? 'Unsaved'
     : id ? 'Draft' : 'New draft'
+  const saveDetail = saveState === 'error' || (saveState === 'saved' && saveError) ? saveError : null
 
   return (
     <div className="grid lg:grid-cols-5 gap-6 sq-fade-in">
@@ -498,7 +500,7 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
             <span className="hidden sm:inline">Esc to leave</span>
             <span className="flex-1" />
             <span>{countWords(draft.content)} words · {countChars(draft.content)} chars</span>
-            <span className={saveState === 'saved' ? 'text-emerald-600' : saveState === 'saving' ? 'text-indigo-600' : saveState === 'error' ? 'text-red-600' : ''}>{saveState === 'saved' ? '● saved' : saveState === 'saving' ? '● saving…' : saveState === 'dirty' ? '○ unsaved' : saveState === 'error' ? '● save failed' : ''}</span>
+            <span className={`inline-block min-w-[6rem] whitespace-nowrap ${saveState === 'saved' ? 'text-emerald-600' : saveState === 'saving' ? 'text-indigo-600' : saveState === 'error' ? 'text-red-600' : ''}`}>{saveState === 'saved' ? '● saved' : saveState === 'saving' ? '● saving…' : saveState === 'dirty' ? '○ unsaved' : saveState === 'error' ? '● save failed' : ''}</span>
             <button type="button" onClick={toggleSticky} className={`px-3 py-1.5 rounded-full border font-medium ${sticky.open ? 'bg-[#fff064] border-[#e9d43b] text-yellow-900' : 'bg-white border-gray-200 text-gray-700 hover:border-yellow-400'}`}>🟨 Stickies</button>
           </div>
           <div className={`mx-auto px-5 md:px-8 py-10 md:py-14 ${sticky.open && sticky.docked ? 'max-w-6xl grid lg:grid-cols-[1fr_300px] gap-10' : 'max-w-3xl'}`}>
@@ -530,13 +532,11 @@ export default function UnifiedComposer({ userId, accounts = {}, connections = [
               ))}
             </div>
             <div className="flex items-center gap-3 text-xs">
-              <span className={`flex items-center gap-1.5 ${saveState === 'error' ? 'text-red-600' : 'text-gray-500'}`}>
-                <span className={`h-2 w-2 rounded-full ${saveState === 'saving' ? 'bg-amber-400 sq-pulse' : saveState === 'saved' ? 'bg-emerald-500' : saveState === 'error' ? 'bg-red-500' : 'bg-gray-300'}`} />
+              <span title={saveDetail || undefined} className={`inline-flex items-center gap-1.5 whitespace-nowrap tabular-nums min-w-[7.5rem] ${saveState === 'error' ? 'text-red-600' : 'text-gray-500'}`}>
+                <span className={`h-2 w-2 shrink-0 rounded-full ${saveState === 'saving' ? 'bg-amber-400 sq-pulse' : saveState === 'saved' ? 'bg-emerald-500' : saveState === 'error' ? 'bg-red-500' : 'bg-gray-300'}`} />
                 {saveLabel}
               </span>
-              {(id || draft.content) && (
-                <button type="button" onClick={reset} className="text-indigo-600 hover:underline">+ New</button>
-              )}
+              <button type="button" onClick={reset} className={`text-indigo-600 hover:underline ${id || draft.content ? '' : 'invisible pointer-events-none'}`} aria-hidden={!(id || draft.content)}>+ New</button>
               <button type="button" onClick={toggleSticky} title="Your notes pad. Drag its header to stick it anywhere." className={`px-2.5 py-1 rounded-full border text-xs font-medium ${sticky.open ? 'bg-[#fff064] border-[#e9d43b] text-yellow-900' : 'bg-white border-gray-200 text-gray-600 hover:border-yellow-400'}`}>🟨 Stickies{scratch.trim() && !sticky.open ? ' •' : ''}</button>
               {isLong && (
                 <>

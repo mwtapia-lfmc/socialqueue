@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { authedFetch } from './lib/api'
 import UnifiedComposer, { type Item } from './components/UnifiedComposer'
@@ -189,7 +189,7 @@ export default function Home() {
   const signIn = () => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin } })
   const signOut = () => supabase.auth.signOut()
 
-  const upsertLocal = (item: Item) => setItems((prev) => [item, ...prev.filter((i) => i.id !== item.id)])
+  const upsertLocal = useCallback((item: Item) => setItems((prev) => (prev.some((i) => i.id === item.id) ? prev.map((i) => (i.id === item.id ? item : i)) : [item, ...prev])), [])
   // ---- Collections (groups of articles inside Drafts) ----
   const createCollection = async (name: string, emoji?: string | null) => {
     if (!user) return null
@@ -430,6 +430,7 @@ export default function Home() {
     setUser(data.user)
   }
   const writeFromPrompt = (prompt: string, seriesId: string | null, text = '') => edit({ ...newStructureItem('note', { seriesId }), content: text, prompt_hint: prompt } as Item)
+  const imageLibrary = useMemo(() => Array.from(new Set(items.flatMap((i) => i.image_urls || []))), [items])
   const tagOptions = structure ? tagRegistry(structure.buckets, items.filter((i) => i.publication_id === structure.publication.id)) : []
   const ideas = items.filter((i) => i.status === 'draft' && i.stage === 'idea' && !isPlaceholder(i))
   const drafts = items.filter((i) => i.status === 'draft' && i.stage !== 'idea' && !isPlaceholder(i))
@@ -564,7 +565,7 @@ export default function Home() {
                 {view === 'home' && <Dashboard user={user} items={items} connections={connections} trends={trends?.sources.filter((x) => !x.region || regions.includes(x.region)) ?? null} onGo={(v) => go(v)} onEdit={edit} onQuickPost={quickPost} quick={quickText} onQuick={setQuickText}
                   dailyPrompt={<DailyPrompt series={todaySeries} trends={trends?.sources ?? null} onWrite={writeFromPrompt} onPlanDays={() => go('structure')} />} />}
                 {view === 'compose' && (
-                  <UnifiedComposer key={editing?.id || 'new'} userId={user.id} accounts={accounts} connections={connections} structure={structure} tagOptions={tagOptions} trends={trends?.sources ?? null} myNotes={notes} scratch={scratch} onScratch={setScratch} draftNotes={draftNotes} onDraftNote={setDraftNote} seriesRules={seriesRules} library={Array.from(new Set(items.flatMap((i) => i.image_urls || [])))} onNewSeries={createSeries} collections={collections} onNewCollection={createCollection} item={editing} onSaved={upsertLocal} onScheduled={() => { setEditing(null); loadItems(user.id); go('queue') }} />
+                  <UnifiedComposer key={editing?.id || 'new'} userId={user.id} accounts={accounts} connections={connections} structure={structure} tagOptions={tagOptions} trends={trends?.sources ?? null} myNotes={notes} scratch={scratch} onScratch={setScratch} draftNotes={draftNotes} onDraftNote={setDraftNote} seriesRules={seriesRules} library={imageLibrary} onNewSeries={createSeries} collections={collections} onNewCollection={createCollection} item={editing} onSaved={upsertLocal} onScheduled={() => { setEditing(null); loadItems(user.id); go('queue') }} />
                 )}
                 {view === 'structure' && structure && <SeriesDaysEditor series={structure.series} days={seriesDays} onChange={saveSeriesDays} />}
                 {view === 'structure' && structure && <SeriesRulesEditor series={structure.series} rules={seriesRules} onSave={saveSeriesRule} onRename={(id, patch) => renameStructure('series', id, patch)} onEmoji={(id, em) => setEmoji('series', id, em)} onLogo={(id, f) => setLogo('series', id, f)} />}
