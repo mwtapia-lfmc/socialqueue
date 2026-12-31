@@ -1,6 +1,17 @@
-import { textOf } from '../../lib/ai'
 import { requireUser, signInFirst } from '../../lib/requireUser'
 import Anthropic from '@anthropic-ai/sdk'
+import { z } from 'zod'
+import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod'
+
+// The grade comes back as structured output, so a quoted phrase from the draft can never break the JSON
+// (the old free-text JSON failed whenever a note quoted the writer's own double quotes).
+const Grade = z.object({
+  grade: z.string(),
+  score: z.number(),
+  summary: z.string(),
+  strengths: z.array(z.string()),
+  notes: z.array(z.object({ area: z.string(), note: z.string() })),
+})
 
 export async function POST(request: Request) {
   if (!(await requireUser(request))) return signInFirst()
@@ -19,13 +30,17 @@ ${text.slice(0, 24000)}
 
 STRICT RULES: Do NOT rewrite, fix or paraphrase any of their sentences. Do not supply replacement wording. Notes point at what's working or not and why, and may quote a few words from the draft to show where. The writer will do the fixing.
 
-Return ONLY JSON: {"grade":"B+","score":0-100,"summary":"two sentences","strengths":["..."],"notes":[{"area":"Hook|Clarity|Structure|Voice|Specificity|Ending|Other","note":"what's weak and why, plus a question or direction to think about"}]}
-Give 2-3 strengths and 3-6 notes, most important first.`
-    const msg = await client.messages.create({ model: 'claude-sonnet-5', max_tokens: 1200, messages: [{ role: 'user', content: prompt }] })
-    const out = textOf(msg)
-    const m = out.match(/\{[\s\S]*\}/)
-    if (!m) throw new Error('Could not read the grade')
-    return Response.json(JSON.parse(m[0]))
+Fill in: grade (letter like "B+"), score (0-100), summary (two sentences), strengths (2-3), notes (3-6, most important first; area is one of Hook, Clarity, Structure, Voice, Specificity, Ending, Other; each note says what's weak and why, plus a question or direction to think about).`
+    const run = () => client.messages.parse({
+      model: 'claude-sonnet-5',
+      max_tokens: 4000,
+      messages: [{ role: 'user', content: prompt }],
+      output_config: { format: zodOutputFormat(Grade) },
+    })
+    let msg = await run()
+    if (!msg.parsed_output) msg = await run() // one retry if the first reply was cut off or empty
+    if (!msg.parsed_output) throw new Error(`Could not read the grade (${msg.stop_reason})`)
+    return Response.json(msg.parsed_output)
   } catch (e: any) {
     return Response.json({ error: e.message }, { status: 500 })
   }
